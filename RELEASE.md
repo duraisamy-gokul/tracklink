@@ -1,73 +1,69 @@
 # Releasing to crates.io
 
-How every crate in this family (keygate, authgate, tracklink, and any future ones) is
-published. The same [`Jenkinsfile`](Jenkinsfile) drops into each repo **unchanged** — it
-reads the crate name and version from `Cargo.toml`, so nothing is hard-coded per repo.
+Every crate in this family (keygate, authgate, tracklink, and any future ones) is built and
+published by **GitHub Actions**. The same workflow
+([.github/workflows/ci.yml](.github/workflows/ci.yml)) drops into each repo unchanged — it
+reads the crate name and version from `Cargo.toml`.
 
-## The model: version-change gate
+## CI on every branch
 
-You do **not** get a release on every merge. You get one only when the version changes.
+Every push and pull request runs the full check suite: `cargo fmt --check`, `cargo check`,
+`cargo clippy -D warnings`, `cargo build`, and `cargo test`. A branch stays green before it
+is merged.
 
-- To cut a release: bump `version` in `Cargo.toml` in your PR (to match the change you
-  made), and merge to `release` the usual way (branch → rebase → **Rebase and merge**).
-- On a build of the `release` branch, Jenkins:
-  1. runs `cargo fmt --check`, `cargo check`, `cargo clippy -D warnings`, `cargo build`,
-     and `cargo test`,
-  2. checks crates.io for that exact version,
-  3. if it is **new** → `cargo publish`, then pushes a lightweight `vX.Y.Z` git tag,
-  4. if it **already exists** → does nothing (so re-running a build is always safe).
-- A merge that does not touch `version` is a no-op for release. Automatic, but intentional.
+## Release: version-change gate
 
-Versions on crates.io are **immutable** — you can yank one but never overwrite it. The gate
-exists so the pipeline never tries to republish an existing version and fails the build.
+A release happens only when the version changes.
 
-The full check suite (build + check + fmt + clippy + test) runs on **every branch**, so a
-branch stays green before it is ever merged. On non-`release` branches the pipeline also
-runs `cargo publish --dry-run`, so packaging problems surface in the PR, not at release time.
+- Bump `version` in `Cargo.toml` in your PR, and merge to `release` (branch → rebase →
+  **Rebase and merge**, one commit per PR).
+- On a push to `release`, after the checks pass, the workflow:
+  1. reads the version from `Cargo.toml`,
+  2. asks crates.io whether that version already exists,
+  3. if it is **new** → publishes, then pushes a lightweight `vX.Y.Z` tag,
+  4. if it **already exists** → does nothing.
 
-## Prerequisites (one-time, per Jenkins)
+Versions on crates.io are immutable, so the gate stops the workflow ever trying to
+republish an existing version.
 
-- Credential **`crates-io-token`** (Secret text): a crates.io API token with publish scope.
-- Credential **`git-ssh-key`** (SSH key): able to push tags to the personal remote.
-- A **multibranch pipeline** per repo, pointed at the GitHub repo, building `release` (and
-  PR branches, for the checks).
+## Authentication: Trusted Publishing (no token)
 
-## Adopting it in a repo
+Publishing uses crates.io **Trusted Publishing** over GitHub's OIDC — there is **no API
+token stored anywhere**. The workflow requests a short-lived token at run time with
+`rust-lang/crates-io-auth-action`, which needs `permissions: id-token: write` (already set
+in the workflow).
 
-1. Copy `Jenkinsfile` into the repo root (verbatim — it is repo-agnostic).
-2. Create the multibranch pipeline in Jenkins pointing at the repo.
-3. Done. Bump the version in a PR to `release` to ship.
+One-time setup per crate, on crates.io:
 
-## Dependency order (matters once crates depend on each other)
+- The **first ever publish of a new crate** cannot use trusted publishing, because the
+  trusted-publisher config lives on the crate and the crate does not exist yet. Do that
+  first publish once from your machine — `cargo login` then `cargo publish` — which claims
+  the name and creates the crate.
+- Then open the crate on crates.io → **Settings → Trusted Publishing → Add** and enter:
+  repository `duraisamy-gokul/<crate>`, workflow `ci.yml` (environment optional).
+- From then on every release is published by Actions with no token.
 
-Today keygate / authgate / tracklink are independent, so order does not matter. The moment
-one depends on another:
+If crates.io offers a pending/pre-configured trusted publisher for a not-yet-existing crate,
+you can set that up first and let Actions do even the first publish.
 
-- crates.io requires published **version** dependencies, not git/path ones — switch the
-  dependency in `Cargo.toml` from `{ git = "..." }` to `"x.y"` before publishing.
-- Publish the dependency first, then the crate that uses it (e.g. publish `wallet`, then
-  anything that imports it).
+## Tagging
 
-## Identity
+The workflow pushes the `vX.Y.Z` tag using the built-in `GITHUB_TOKEN` (needs
+`permissions: contents: write`, already set). No SSH key or secret required.
 
-- Code commits are authored as **`duraisamy-gokul <dgokulbecs@gmail.com>`** (the personal
-  account). This is set as a **local** `user.name`/`user.email` in each repo, because the
-  machine's global git identity is a different (work) account. Before the first commit in a
-  new repo, run `git config --get user.email` inside it and confirm it is the personal one.
-- Release tags are **lightweight** (`vX.Y.Z`), so CI needs no committer identity to create
-  them.
+## Secrets
 
-## Environment caveats (this network)
+With trusted publishing there are **no repository secrets to add**. (If you ever switch to a
+token instead, add it as the repo secret `CARGO_REGISTRY_TOKEN` under
+**Settings → Secrets and variables → Actions**.)
 
-- **Proxy + custom CA:** the Jenkins agent must reach `crates.io` and `static.crates.io`. If
-  it routes through the MITM proxy, set `HTTPS_PROXY` and point cargo/curl at the proxy CA
-  (`CARGO_HTTP_CAINFO`, `SSL_CERT_FILE`). The simplest setup is an agent with direct egress
-  to crates.io.
-- **GitGuardian push hook:** if the agent carries the org pre-push hook
-  (`core.hooksPath=/etc/git-guardian/hooks`), tag pushes can be blocked the same way normal
-  pushes are. The agent needs network to that hook's endpoint, or the hook disabled for CI.
+## Dependency order (once crates depend on each other)
 
-## What the pipeline does NOT do
+crates.io needs published **version** dependencies, not git/path ones — switch the
+dependency in `Cargo.toml` from `{ git = "..." }` to `"x.y"` before publishing, and publish
+the dependency crate first.
+
+## What the workflow does NOT do
 
 - It never bumps the version for you — that is your decision in the PR.
 - It never merges anything.

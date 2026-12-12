@@ -1,0 +1,18 @@
+[package]
+name = "tracklink"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+authors = ["Gokul Duraisamy"]
+description = "Trackable links and install attribution with a funnel analytics API"
+license = "MIT"
+repository = "https://github.com/duraisamy-gokul/tracklink"
+readme = "README.md"
+keywords = ["attribution", "utm", "analytics", "links", "referral"]
+categories = ["web-programming"]
+exclude = [".github/", "target/"]
+
+[lib]
+name = "tracklink"
+
+[dependencies]

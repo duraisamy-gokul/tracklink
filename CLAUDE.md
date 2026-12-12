@@ -44,6 +44,8 @@ link, keygate activation becomes the *live-install* event. Nothing in here is ap
   stays linear.
 - **Keep git clean. The whole workflow is: branch from `release` → rebase onto `release` →
   Rebase and merge to `release`. Nothing else.** No stray branches, no extra git commands.
+- **One branch, one PR, one commit.** Squash your work so each PR merges to `release` as a
+  single commit — never more than one commit per branch.
 
 ## Commit messages
 
