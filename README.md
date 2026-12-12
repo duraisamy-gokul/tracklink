@@ -25,8 +25,10 @@ live-install event).
 
 ## Status
 
-**Planning.** Design is in [docs/PLAN.md](docs/PLAN.md); no implementation yet. This repo
-currently holds the plan and the rules ([CLAUDE.md](CLAUDE.md)).
+**M0 — links and resolve.** `create_link`, `link`, `resolve` (records a click) and
+`set_link_disabled` are implemented on Postgres and SQLite. Download tokens, install and
+activation events, and analytics follow in later milestones. Design is in
+[docs/PLAN.md](docs/PLAN.md); rules are in [CLAUDE.md](CLAUDE.md).
 
 ## Intended use (sketch — not yet implemented)
 
