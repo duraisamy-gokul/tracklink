@@ -46,6 +46,8 @@ link, keygate activation becomes the *live-install* event. Nothing in here is ap
   Rebase and merge to `release`. Nothing else.** No stray branches, no extra git commands.
 - **One branch, one PR, one commit.** Squash your work so each PR merges to `release` as a
   single commit — never more than one commit per branch.
+- **One PR, one scope.** A PR addresses a single concern — don't bundle unrelated changes;
+  separate concerns go in separate PRs.
 
 ## Commit messages
 
