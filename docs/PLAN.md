@@ -9,7 +9,9 @@ whoever created it; records the events that follow (click → download → demo 
 activation); and answers funnel questions over them. It composes with
 [authgate](https://github.com/duraisamy-gokul/authgate) (identity of the generator) and
 [keygate](https://github.com/duraisamy-gokul/key-gate) (activation = the live-install
-event). This doc is the design a fresh session should build against.
+event). This doc is the design a fresh session should build against; the detailed
+technical design (schema, semantics, state machine, queries) is in
+[TECHNICAL.md](TECHNICAL.md).
 
 ---
 
@@ -47,8 +49,9 @@ TrackService  ── the engine: create_link, resolve, issue_download_token, rec
 ### 2.1 Link model
 
 - A link is a short **code** mapping to `{ product, generator_id, utm_*, meta, created_at }`.
-- `resolve(code)` returns the redirect **target** and records a `clicked` event; the
-  consuming app performs the actual HTTP redirect (tracklink is a library, not a server).
+- `resolve(code)` returns the redirect **target** — the product and UTM set, not a URL —
+  and records a `clicked` event; the consuming app maps the product to a URL and performs
+  the actual HTTP redirect (tracklink is a library, not a server).
 
 ### 2.2 Attribution — the core idea
 
@@ -59,9 +62,12 @@ Because the APK is served from **our own site** (not the Play Store), we can mak
 1. App calls `issue_download_token(code)` → a **single-use random token** bound to the link.
 2. The downloaded artifact carries that token (stamped into a sidecar config, the filename,
    or a baked install config — see open questions).
-3. On **first run**, the app reports `demo_installed` with the token → attributed to the link.
-4. On **activation** (via keygate), the app reports `live_activated` with the same token →
-   attributed to the link.
+3. On **first run**, the app reports `demo_installed` with the token → attributed to the link
+   and the token is **consumed** (one token binds to exactly one install).
+4. On **activation** (via keygate), the app reports `live_activated` with the same,
+   already-consumed token → attributed to the link. Repeat activations are recorded and
+   deduped at query time.
+5. An unconsumed token expires after an optional `token_ttl` (default 30 days).
 
 A **fingerprint-matching fallback** (click fingerprint ≈ first-run fingerprint) is possible
 but discouraged: lossy and privacy-heavy. If/when distribution moves to the Play Store, the
@@ -70,8 +76,10 @@ token step is replaced by Google's **Play Install Referrer API** as the attribut
 ### 2.3 Events / funnel
 
 - Ordered built-in event kinds: `created`, `clicked`, `downloaded`, `demo_installed`,
-  `live_activated`. The app may also record custom named events.
-- Each event row: `link_id`, `kind`, `ref_token` (nullable), coarse `meta`, `created_at`.
+  `live_activated`. The app may also record custom named events (`custom:<name>`).
+- Only `demo_installed`, `live_activated` and custom events can be recorded through
+  `record_event`; the rest are written by their owning operation.
+- Each event row: `link_code`, `kind`, `token_hash` (nullable), coarse `meta`, `created_at`.
 
 ---
 
@@ -79,9 +87,12 @@ token step is replaced by Google's **Play Install Referrer API** as the attribut
 
 - **tracklink_links** — code (PK), product, generator_id, utm_source, utm_medium,
   utm_campaign, utm_content, utm_term, meta, created_at, disabled.
-- **tracklink_tokens** — ref_token (PK), link_code, issued_at, consumed_at (single-use
-  download binding).
-- **tracklink_events** — id, link_code, ref_token (nullable), kind, meta, created_at.
+- **tracklink_tokens** — token_hash (PK, `sha256(ref_token)`), link_code, issued_at,
+  consumed_at (single-use download binding; the plaintext token is never stored).
+- **tracklink_events** — id, link_code, token_hash (nullable), kind, meta, created_at.
+
+Timestamps are `BIGINT` epoch milliseconds and ids are generated in Rust, for portability
+across the sqlx `Any` backends.
 
 sqlx `Any` driver with `$1` placeholders and a schema created on connect (mirror keygate's
 `db.rs`: `install_default_drivers()`, `:memory:` → `max_connections(1)`). Index
@@ -119,7 +130,8 @@ Also exported: `NewLink`, `Link`, `Utm`, `Target`, `RefToken`, `EventKind`, `Fil
 
 - No PII beyond what the app explicitly passes; store coarse `meta`, never raw IPs
   (hash/truncate if a signal is needed).
-- `ref_token` is high-entropy random and **single-use** for download binding.
+- `ref_token` is high-entropy random (256-bit) and **single-use** for download binding;
+  only its SHA-256 hash is stored, so a database leak can't be used to forge installs.
 - Rate-limit click and event ingestion; basic bot filtering (ignore obvious crawlers).
 - Attribution events are append-only; dedupe at query time, not by dropping data.
 - See [CLAUDE.md](../CLAUDE.md) — no secrets, no real customer data in the repo.
