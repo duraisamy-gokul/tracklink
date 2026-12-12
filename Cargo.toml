@@ -2,7 +2,7 @@
 name = "tracklink"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.94"
 authors = ["Gokul Duraisamy"]
 description = "Trackable links and install attribution with a funnel analytics API"
 license = "MIT"
@@ -16,3 +16,11 @@ exclude = [".github/", "target/"]
 name = "tracklink"
 
 [dependencies]
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9", default-features = false, features = ["any", "postgres", "sqlite", "runtime-tokio", "tls-rustls"] }
+thiserror = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
